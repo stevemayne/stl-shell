@@ -22,6 +22,63 @@ def _rounded_pocket(w: float, h: float, depth: float, radius: float,
     return prism
 
 
+def make_rib_anchor(
+    back_z: float,
+    wall_thickness: float,
+    footprint_min: np.ndarray,
+    footprint_max: np.ndarray,
+    cell: float = 12.0,
+    rib_width: float = 3.0,
+    margin: float = 6.0,
+    corner_radius: float = 1.5,
+    anchor_height: float = 1.0,
+) -> trimesh.Trimesh | None:
+    """A thin layer sitting just inside the cavity over the rib grid.
+
+    Extends the rib grid `anchor_height` mm into the cavity, with pocket-shaped
+    holes so drainage is preserved. Gyroid struts that brush near the back
+    wall fuse into this layer instead of leaving a print-in-air gap.
+    """
+    slot_w = cell - rib_width
+    inner_min = np.asarray(footprint_min, float) + margin
+    inner_max = np.asarray(footprint_max, float) - margin
+    span = inner_max - inner_min
+    if np.any(span <= cell):
+        return None
+
+    z_lo = back_z + wall_thickness
+    z_hi = z_lo + anchor_height
+
+    slab = trimesh.creation.box(
+        extents=(span[0], span[1], anchor_height),
+        transform=trimesh.transformations.translation_matrix([
+            (inner_min[0] + inner_max[0]) / 2,
+            (inner_min[1] + inner_max[1]) / 2,
+            (z_lo + z_hi) / 2,
+        ]),
+    )
+
+    # Subtract the pocket footprint so drainage stays open through pockets.
+    slab_m = to_manifold(slab)
+    nx = int(span[0] // cell)
+    ny = int(span[1] // cell)
+    pad_x = (span[0] - nx * cell) / 2 + (cell - slot_w) / 2
+    pad_y = (span[1] - ny * cell) / 2 + (cell - slot_w) / 2
+    x0 = inner_min[0] + pad_x
+    y0 = inner_min[1] + pad_y
+    for ix in range(nx):
+        for iy in range(ny):
+            cx = x0 + ix * cell + slot_w / 2
+            cy = y0 + iy * cell + slot_w / 2
+            hole = _rounded_pocket(
+                w=slot_w, h=slot_w, depth=anchor_height + 0.2,
+                radius=corner_radius, cx=cx, cy=cy, cz=(z_lo + z_hi) / 2,
+            )
+            slab_m = slab_m - to_manifold(hole)
+
+    return from_manifold(slab_m)
+
+
 def make_pocket_cutter(
     back_z: float,
     footprint_min: np.ndarray,

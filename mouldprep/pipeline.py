@@ -12,7 +12,7 @@ import trimesh
 from .meshio import load_solid, ensure_watertight, save_stl, to_manifold, from_manifold
 from .detect import detect_back_direction, detect_back_plane, alignment_rotation
 from .shell import shell_solid, inner_cavity
-from .waffle import make_pocket_cutter
+from .waffle import make_pocket_cutter, make_rib_anchor
 from .infill import gyroid_infill
 from .drains import drill_holes, auto_drain_points
 
@@ -30,6 +30,7 @@ class MouldConfig:
     waffle_depth: float = 4.0       # >= wall_thickness => pockets cut through to cavity
     waffle_margin: float = 6.0      # untouched border around the panel
     waffle_corner_radius: float = 1.5
+    rib_anchor_height: float = 1.0    # extra material above ribs into cavity, for gyroid anchoring
 
     infill: bool = True
     infill_period: float = 20.0     # ~20% density with 2mm strut for cell size
@@ -84,6 +85,24 @@ def prepare_mould(input_stl: Path, output_stl: Path, cfg: MouldConfig) -> MouldR
         body_m = to_manifold(shelled) + to_manifold(infill_mesh)
     else:
         body_m = to_manifold(shelled)
+
+    # 2b. Rib anchors — thin layer extending the rib grid into the cavity so
+    #     gyroid sheets that come near the back wall fuse into it instead of
+    #     leaving a floating gap. Pockets are pre-cut so drainage is preserved.
+    if cfg.rib_anchor_height > 0:
+        anchor = make_rib_anchor(
+            back_z=back_z,
+            wall_thickness=cfg.wall_thickness,
+            footprint_min=plane.footprint_min,
+            footprint_max=plane.footprint_max,
+            cell=cfg.waffle_cell,
+            rib_width=cfg.waffle_rib,
+            margin=cfg.waffle_margin,
+            corner_radius=cfg.waffle_corner_radius,
+            anchor_height=cfg.rib_anchor_height,
+        )
+        if anchor is not None:
+            body_m = body_m + to_manifold(anchor)
 
     # 3. Waffle pockets — subtract LAST so they clear through wall AND gyroid.
     pockets = make_pocket_cutter(
