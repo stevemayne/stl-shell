@@ -1,0 +1,24 @@
+[project]
+name = "mouldprep"
+version = "0.1.0"
+description = "Prepare a solid STL for silicone-mould casting: shell, waffle back, arched infill, drain holes."
+requires-python = ">=3.10"
+dependencies = [
+    "trimesh>=4.4",
+    "manifold3d>=2.5",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-image>=0.22",   # marching cubes for gyroid
+    "pymeshfix>=0.17",       # repair non-watertight inputs
+    "typer>=0.12",
+    "rich>=13",
+    "matplotlib>=3.8",       # debug renders
+    "shapely>=2.0",           # 2d section plotting via trimesh.path
+]
+
+[project.scripts]
+mouldprep = "mouldprep.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

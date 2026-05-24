@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtualenv
+.venv/
+venv/
+
+# Build artifacts
+build/
+dist/
+
+# Generated STLs and debug output
+stls/*_mould.stl
+stls/*_shell_only.stl
+debug/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
