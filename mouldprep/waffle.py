@@ -22,6 +22,18 @@ def _rounded_pocket(w: float, h: float, depth: float, radius: float,
     return prism
 
 
+def _pocket_blocked_by_exclusion(cx, cy, slot_w, exclusion_zones):
+    """True if a pocket centred at (cx, cy) overlaps any exclusion circle."""
+    if not exclusion_zones:
+        return False
+    pocket_radius = slot_w * 0.5 * np.sqrt(2)  # corner distance from centre
+    for ex_cx, ex_cy, ex_r in exclusion_zones:
+        dx, dy = cx - ex_cx, cy - ex_cy
+        if (dx * dx + dy * dy) ** 0.5 < ex_r + pocket_radius:
+            return True
+    return False
+
+
 def make_rib_anchor(
     back_z: float,
     wall_thickness: float,
@@ -32,6 +44,7 @@ def make_rib_anchor(
     margin: float = 6.0,
     corner_radius: float = 1.5,
     anchor_height: float = 1.0,
+    exclusion_zones: list | None = None,
 ) -> trimesh.Trimesh | None:
     """A thin layer sitting just inside the cavity over the rib grid.
 
@@ -70,6 +83,8 @@ def make_rib_anchor(
         for iy in range(ny):
             cx = x0 + ix * cell + slot_w / 2
             cy = y0 + iy * cell + slot_w / 2
+            if _pocket_blocked_by_exclusion(cx, cy, slot_w, exclusion_zones):
+                continue
             hole = _rounded_pocket(
                 w=slot_w, h=slot_w, depth=anchor_height + 0.2,
                 radius=corner_radius, cx=cx, cy=cy, cz=(z_lo + z_hi) / 2,
@@ -88,6 +103,7 @@ def make_pocket_cutter(
     depth: float = 4.0,
     margin: float = 6.0,
     corner_radius: float = 1.5,
+    exclusion_zones: list | None = None,
 ):
     """Return the list of pocket meshes (or [] if nothing fits). Caller does
     the boolean — that lets us subtract pockets from (shell + gyroid) rather
@@ -119,6 +135,8 @@ def make_pocket_cutter(
         for iy in range(ny):
             cx = x0 + ix * cell + slot_w / 2
             cy = y0 + iy * cell + slot_w / 2
+            if _pocket_blocked_by_exclusion(cx, cy, slot_w, exclusion_zones):
+                continue
             pockets.append(_rounded_pocket(
                 w=slot_w, h=slot_w, depth=z_extent,
                 radius=corner_radius, cx=cx, cy=cy, cz=z_centre,

@@ -14,6 +14,7 @@ dependencies = [
     "rich>=13",
     "matplotlib>=3.8",       # debug renders
     "shapely>=2.0",           # 2d section plotting via trimesh.path
+    "rtree>=1.0",             # required by trimesh.path.polygons
 ]
 
 [project.scripts]

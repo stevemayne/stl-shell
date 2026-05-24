@@ -122,5 +122,49 @@ def alignment_rotation(back_direction: np.ndarray) -> np.ndarray:
     return trimesh.transformations.rotation_matrix(angle, axis / a)
 
 
+def detect_back_holes(mesh: trimesh.Trimesh, back_z: float,
+                       slice_offset: float = 0.5):
+    """Return [(cx, cy, equiv_radius), ...] for holes pierced through the back."""
+    section = mesh.section(plane_origin=[0, 0, back_z + slice_offset],
+                            plane_normal=[0, 0, 1])
+    if section is None:
+        return []
+    planar, T_3d = section.to_2D()
+    from shapely.geometry import Polygon
+    holes = []
+    for poly in planar.polygons_full:
+        for interior in poly.interiors:
+            ip = Polygon(interior)
+            cx, cy = ip.centroid.x, ip.centroid.y
+            equiv_r = float(np.sqrt(ip.area / np.pi))
+            world = T_3d @ np.array([cx, cy, 0.0, 1.0])
+            holes.append((float(world[0]), float(world[1]), equiv_r))
+    return holes
+
+
+def detect_back_holes_with_depth(mesh: trimesh.Trimesh, back_z: float):
+    """Like detect_back_holes, but also raycasts each hole to find its bottom Z.
+
+    Returns [(cx, cy, radius, depth), ...] where depth is mm below the back
+    face that the original hole reaches. depth=None if no hit (through-hole).
+    """
+    base = detect_back_holes(mesh, back_z)
+    out = []
+    for (cx, cy, r) in base:
+        origin = np.array([[cx, cy, back_z - 1.0]])
+        direction = np.array([[0.0, 0.0, 1.0]])
+        locs, _, _ = mesh.ray.intersects_location(
+            ray_origins=origin, ray_directions=direction)
+        if len(locs) == 0:
+            depth = None
+        else:
+            # First hit beyond the back face is the hole bottom (the ray passes
+            # freely through the hole void until it hits material).
+            z_hits = sorted(float(p[2]) for p in locs if p[2] > back_z + 0.01)
+            depth = (z_hits[0] - back_z) if z_hits else None
+        out.append((cx, cy, r, depth))
+    return out
+
+
 # Back-compat shim for cli.py / pipeline.py callers that just want a direction.
 detect_back_face = detect_back_direction

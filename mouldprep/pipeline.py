@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 from .meshio import load_solid, ensure_watertight, save_stl, to_manifold, from_manifold
-from .detect import detect_back_direction, detect_back_plane, alignment_rotation
+from .detect import detect_back_direction, detect_back_plane, detect_back_holes, detect_back_holes_with_depth, alignment_rotation
 from .shell import shell_solid, inner_cavity
 from .waffle import make_pocket_cutter, make_rib_anchor
 from .infill import gyroid_infill
@@ -31,6 +31,7 @@ class MouldConfig:
     waffle_margin: float = 6.0      # untouched border around the panel
     waffle_corner_radius: float = 1.5
     rib_anchor_height: float = 1.0    # extra material above ribs into cavity, for gyroid anchoring
+    hole_exclusion_margin: float = 5.0  # extra ring around each detected back-face hole where pockets are skipped
 
     infill: bool = True
     infill_period: float = 20.0     # ~20% density with 2mm strut for cell size
@@ -69,6 +70,11 @@ def prepare_mould(input_stl: Path, output_stl: Path, cfg: MouldConfig) -> MouldR
     plane = detect_back_plane(solid_c, np.array([0, 0, -1.0]))
     back_z = -plane.offset
 
+    # Detect back-face screw holes (with depth via raycast).
+    holes_with_depth = detect_back_holes_with_depth(solid_c, back_z)
+    exclusion_zones = [(cx, cy, r + cfg.hole_exclusion_margin)
+                       for (cx, cy, r, _d) in holes_with_depth]
+
     # 1. Shell (closed; uncured resin will escape via the waffle pockets)
     shelled = shell_solid(solid_c, cfg.wall_thickness, open_back=False)
 
@@ -100,6 +106,7 @@ def prepare_mould(input_stl: Path, output_stl: Path, cfg: MouldConfig) -> MouldR
             margin=cfg.waffle_margin,
             corner_radius=cfg.waffle_corner_radius,
             anchor_height=cfg.rib_anchor_height,
+            exclusion_zones=exclusion_zones,
         )
         if anchor is not None:
             body_m = body_m + to_manifold(anchor)
@@ -114,9 +121,32 @@ def prepare_mould(input_stl: Path, output_stl: Path, cfg: MouldConfig) -> MouldR
         depth=cfg.waffle_depth,
         margin=cfg.waffle_margin,
         corner_radius=cfg.waffle_corner_radius,
+        exclusion_zones=exclusion_zones,
     )
     for p in pockets:
         body_m = body_m - to_manifold(p)
+
+    # Re-drill each screw hole so it isn't sealed by added material:
+    #   - voxel erosion adds a ~wall_t cap below blind holes
+    #   - the rib anchor covers the hole from inside
+    #   - gyroid material can land in the hole column
+    # For blind holes, drill to depth + wall_t + epsilon. For through-holes
+    # (depth=None), drill all the way through the part.
+    front_z = float(solid_c.bounds[1][2])
+    for (cx, cy, r, depth) in holes_with_depth:
+        z_lo = back_z - 1.0
+        if depth is None:
+            z_hi = front_z + 1.0   # through-hole: cut entire column
+        else:
+            z_hi = back_z + depth + cfg.wall_thickness + 1.0
+        h = z_hi - z_lo
+        cyl = trimesh.creation.cylinder(
+            radius=r + 0.1, height=h, sections=32,
+            transform=trimesh.transformations.translation_matrix(
+                [cx, cy, (z_lo + z_hi) / 2]),
+        )
+        body_m = body_m - to_manifold(cyl)
+
     combined_m = body_m
 
     # 4. Drains through the back (-Z out)
